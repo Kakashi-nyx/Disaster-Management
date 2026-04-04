@@ -16,9 +16,10 @@ const AdminDashboard = () => {
   const [teams, setTeams] = useState([]);
   const [resources, setResources] = useState([]);
   
-  // Search state
+  // Search and Filter states
   const [teamSearch, setTeamSearch] = useState('');
   const [shelterFilter, setShelterFilter] = useState('all');
+  const [disasterFilter, setDisasterFilter] = useState('active');
 
   // Initialization Form State
   const [initForm, setInitForm] = useState({
@@ -28,11 +29,16 @@ const AdminDashboard = () => {
     description: '',
     location_name: '',
     district: '',
-    assigned_team_ids: []
   });
   
+  const [stagedDeployments, setStagedDeployments] = useState([]);
+  
   const [shelterForm, setShelterForm] = useState({ shelter_name: '', capacity: '', location: '' });
+  const [editShelterId, setEditShelterId] = useState(null);
+  const [editCapacityVal, setEditCapacityVal] = useState('');
+  
   const [resourceForm, setResourceForm] = useState({ resource_name: '', type: 'Supplies', quantity: 0 });
+  const [teamForm, setTeamForm] = useState({ team_name: '', leader: '', contact: '', specialization: '', total_members: 10 });
   const [restockAmts, setRestockAmts] = useState({});
 
   useEffect(() => {
@@ -41,7 +47,7 @@ const AdminDashboard = () => {
     if (activeTab === 'shelters') fetchShelters();
     if (activeTab === 'teams') fetchTeams();
     if (activeTab === 'resources') fetchResources();
-  }, [activeTab]);
+  }, [activeTab, disasterFilter]);
 
   const fetchStats = async () => {
     try {
@@ -53,7 +59,7 @@ const AdminDashboard = () => {
   const fetchDisastersAndTeams = async () => {
     try {
       const [disRes, teamRes] = await Promise.all([
-        axios.get('http://localhost:5000/api/admin/disasters', { headers }),
+        axios.get(`http://localhost:5000/api/admin/disasters?status=${disasterFilter}`, { headers }),
         axios.get('http://localhost:5000/api/admin/teams', { headers })
       ]);
       setActiveDisasters(disRes.data.data);
@@ -84,14 +90,16 @@ const AdminDashboard = () => {
 
   const handleInitialize = async (e) => {
     e.preventDefault();
-    if (initForm.assigned_team_ids.length === 0) return alert('Select at least one Rescue Team to deploy.');
+    if (stagedDeployments.length === 0) return alert('Select at least one Rescue Team to deploy.');
     setLoading(true);
 
     try {
-      const res = await axios.post('http://localhost:5000/api/admin/disaster/initialize', initForm, { headers });
+      const payload = { ...initForm, deployments: stagedDeployments };
+      const res = await axios.post('http://localhost:5000/api/admin/disaster/initialize', payload, { headers });
       if (res.data.success) {
         alert('Disaster initialized successfully!');
-        setInitForm({ type: '', date: new Date().toISOString().split('T')[0], severity: 'Medium', description: '', location_name: '', district: '', assigned_team_ids: [] });
+        setInitForm({ type: '', date: new Date().toISOString().split('T')[0], severity: 'Medium', description: '', location_name: '', district: '' });
+        setStagedDeployments([]);
         fetchStats();
         fetchDisastersAndTeams();
         
@@ -108,12 +116,33 @@ const AdminDashboard = () => {
     }
   };
 
-  const toggleTeamSelection = (team_id) => {
-    setInitForm(prev => {
-        const ids = [...prev.assigned_team_ids];
-        if (ids.includes(team_id)) return { ...prev, assigned_team_ids: ids.filter(i => i !== team_id) };
-        return { ...prev, assigned_team_ids: [...ids, team_id] };
-    });
+  const handleAddSquad = (e) => {
+      const team_id = parseInt(e.target.value);
+      if (!team_id) return;
+      const team = teams.find(t => t.team_id === team_id);
+      if(!team || stagedDeployments.some(d => d.team_id === team_id)) {
+          e.target.value = "";
+          return;
+      }
+      setStagedDeployments([...stagedDeployments, { 
+          team_id, 
+          team_name: team.team_name, 
+          specialization: team.specialization,
+          members: Math.min(10, team.available_members),
+          max_members: team.available_members
+      }]);
+      e.target.value = "";
+  };
+
+  const handleUpdateStagedMembers = (team_id, membersVal) => {
+      setStagedDeployments(prev => prev.map(d => {
+          if(d.team_id === team_id) return { ...d, members: Math.max(1, Math.min(d.max_members, parseInt(membersVal) || 1)) };
+          return d;
+      }));
+  };
+
+  const handleRemoveStaged = (team_id) => {
+      setStagedDeployments(prev => prev.filter(d => d.team_id !== team_id));
   };
 
   const resolveDisaster = async (id) => {
@@ -122,6 +151,7 @@ const AdminDashboard = () => {
       await axios.patch(`http://localhost:5000/api/admin/disaster/${id}/resolve`, {}, { headers });
       fetchStats();
       fetchDisastersAndTeams();
+      alert('Disaster resolved. It has been moved to history and team codes invalidated.');
     } catch (err) { alert('Failed to resolve.'); }
   };
   
@@ -135,6 +165,15 @@ const AdminDashboard = () => {
               fetchShelters();
           }
       } catch(err) { alert('Failed to create shelter'); }
+  };
+
+  const handleEditShelterSave = async (id) => {
+      try {
+          await axios.patch(`http://localhost:5000/api/admin/shelter/${id}`, { capacity: parseInt(editCapacityVal) }, { headers });
+          setEditShelterId(null);
+          fetchShelters();
+          fetchStats();
+      } catch(err) { alert('Failed to update capacity'); }
   };
 
   const handleCreateResource = async (e) => {
@@ -166,6 +205,26 @@ const AdminDashboard = () => {
           fetchTeams();
           fetchStats();
       } catch(err) { alert('Failed to revoke team.'); }
+  };
+
+  const handleCreateTeam = async (e) => {
+      e.preventDefault();
+      try {
+          const res = await axios.post('http://localhost:5000/api/admin/team', teamForm, { headers });
+          if(res.data.success) {
+              alert('Rescue Team registered successfully in the roster!');
+              setTeamForm({ team_name: '', leader: '', contact: '', specialization: '', total_members: 10 });
+              fetchTeams();
+          }
+      } catch (err) { alert('Failed to register team.'); }
+  };
+
+  const handleDeleteTeam = async (id) => {
+      if(!window.confirm('Are you absolutely sure you want to permanently delete this team from the Roster?')) return;
+      try {
+          await axios.delete(`http://localhost:5000/api/admin/team/${id}`, { headers });
+          fetchTeams();
+      } catch(err) { alert(err.response?.data?.message || 'Failed to delete team.'); }
   };
 
   const filteredTeams = teams.filter(t => 
@@ -261,19 +320,45 @@ const AdminDashboard = () => {
                     </div>
                     
                     <div className="form-group" style={{marginTop: '1rem', padding: '1rem', background: 'rgba(0,0,0,0.2)', borderRadius: '0.5rem'}}>
-                        <label className="form-label" style={{marginBottom: '1rem'}}>Distribute Multi-Squad Deployment:</label>
-                        <div className="grid-2">
-                            {teams.map(t => (
-                                <label key={t.team_id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', color: 'var(--text-secondary)' }}>
-                                    <input 
-                                       type="checkbox" 
-                                       checked={initForm.assigned_team_ids.includes(t.team_id)} 
-                                       onChange={() => toggleTeamSelection(t.team_id)} 
-                                    />
-                                    {t.team_name} <span style={{fontSize: '0.7em', color: 'var(--primary-color)'}}>({t.specialization})</span>
-                                </label>
+                        <label className="form-label" style={{marginBottom: '0.5rem'}}>Draft Rescue Squads for Deployment:</label>
+                        <select className="form-input" style={{marginBottom: '1rem'}} onChange={handleAddSquad} defaultValue="">
+                            <option value="" disabled>-- Select a Rescue Squad from Available Roster --</option>
+                            {teams.filter(t => t.available_members > 0).map(t => (
+                                <option key={t.team_id} value={t.team_id}>
+                                    {t.team_name} ({t.specialization}) - {t.available_members} operatives available
+                                </option>
                             ))}
-                        </div>
+                        </select>
+
+                        {stagedDeployments.length > 0 && (
+                            <div style={{background: 'rgba(255,255,255,0.05)', borderRadius: '4px', padding: '0.5rem'}}>
+                                <p style={{margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: 'var(--text-secondary)'}}>Staged Units</p>
+                                {stagedDeployments.map(d => (
+                                    <div key={d.team_id} style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem', background: 'rgba(0,0,0,0.3)', padding: '0.4rem 0.8rem', borderRadius: '4px'}}>
+                                        <div style={{flex: 1}}>
+                                            <strong style={{fontSize: '0.9rem'}}>{d.team_name}</strong>
+                                            <p style={{margin: 0, fontSize: '0.75rem', color: 'var(--text-secondary)'}}>{d.specialization}</p>
+                                        </div>
+                                        <div style={{display: 'flex', alignItems: 'center', gap: '0.5rem'}}>
+                                            <label style={{fontSize: '0.8rem', color: 'var(--text-secondary)'}}>Deploying Personnel:</label>
+                                            <input 
+                                                type="number" 
+                                                className="form-input" 
+                                                style={{width: '70px', padding: '0.2rem'}}
+                                                value={d.members} 
+                                                min="1"
+                                                max={d.max_members}
+                                                onChange={e => handleUpdateStagedMembers(d.team_id, e.target.value)}
+                                            />
+                                            <span style={{fontSize: '0.8rem', color: 'var(--text-secondary)', marginRight: '1rem'}}> / {d.max_members}</span>
+                                            <button type="button" className="btn btn-secondary" style={{padding: '0.2rem 0.4rem', color: 'var(--danger-color)'}} onClick={() => handleRemoveStaged(d.team_id)}>
+                                                <Trash2 size={16} />
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
 
                     <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '1rem' }} disabled={loading}>
@@ -283,7 +368,13 @@ const AdminDashboard = () => {
             </div>
 
             <div className="glass-card">
-                <h3>Ongoing Catastrophes</h3>
+                <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem'}}>
+                    <h3 style={{margin: 0}}>Logged Catastrophes</h3>
+                    <select className="form-input" style={{width: '180px', padding: '0.3rem'}} value={disasterFilter} onChange={e => setDisasterFilter(e.target.value)}>
+                        <option value="active">Active Ones Only</option>
+                        <option value="all">View Historical</option>
+                    </select>
+                </div>
                 <div className="table-container">
                     <table className="table">
                         <thead><tr><th>Zone</th><th>Type</th><th>Severity</th><th>Active Codes</th><th>Action</th></tr></thead>
@@ -292,16 +383,20 @@ const AdminDashboard = () => {
                                 <tr key={d.disaster_id}>
                                     <td><strong>{d.location_name}</strong><br/><small>{d.district}</small></td>
                                     <td>{d.type}</td>
-                                    <td><span className={`badge badge-${d.severity === 'Critical' ? 'red' : 'orange'}`}>{d.severity}</span></td>
+                                    <td>
+                                        <span className={`badge badge-${d.severity === 'Critical' ? 'red' : (d.severity === 'Resolved' ? 'green' : 'orange')}`}>{d.severity}</span>
+                                    </td>
                                     <td>
                                         {d.team_codes ? d.team_codes.split(', ').map((code, idx) => (
                                             <div key={idx}><small><code>{code}</code></small></div>
                                         )) : <small style={{color: 'var(--text-secondary)'}}>No codes assigned</small>}
                                     </td>
                                     <td>
-                                        <button className="btn btn-secondary" onClick={() => resolveDisaster(d.disaster_id)} style={{padding: '0.3rem 0.6rem'}}>
-                                            <CheckCircle size={14} color="var(--secondary-color)"/> Resolve
-                                        </button>
+                                        {d.severity !== 'Resolved' && (
+                                            <button className="btn btn-secondary" onClick={() => resolveDisaster(d.disaster_id)} style={{padding: '0.3rem 0.6rem'}}>
+                                                <CheckCircle size={14} color="var(--secondary-color)"/> Resolve
+                                            </button>
+                                        )}
                                     </td>
                                 </tr>
                             ))}
@@ -342,7 +437,18 @@ const AdminDashboard = () => {
                                     <td><code>{s.facility_code}</code></td>
                                     <td>{s.shelter_name}<br/><small>{s.location}</small></td>
                                     <td>
-                                        {s.capacity === 0 ? <span className="badge badge-red">Critical / Full</span> : s.capacity}
+                                        {editShelterId === s.shelter_id ? (
+                                            <div style={{display: 'flex', gap: '0.4rem', alignItems: 'center'}}>
+                                                <input type="number" className="form-input" style={{width: '80px', padding: '0.2rem'}} autoFocus value={editCapacityVal} onChange={e => setEditCapacityVal(e.target.value)}/>
+                                                <button className="btn btn-primary" style={{padding: '0.2rem 0.5rem'}} onClick={() => handleEditShelterSave(s.shelter_id)}>Save</button>
+                                                <button className="btn btn-secondary" style={{padding: '0.2rem 0.5rem'}} onClick={() => setEditShelterId(null)}>Cancel</button>
+                                            </div>
+                                        ) : (
+                                            <div style={{display: 'flex', alignItems: 'center', gap: '1rem', cursor: 'pointer'}} onClick={() => { setEditCapacityVal(s.capacity); setEditShelterId(s.shelter_id); }}>
+                                                {s.capacity === 0 ? <span className="badge badge-red">Critical / Full</span> : s.capacity}
+                                                <small style={{color: 'var(--primary-color)'}}>Edit</small>
+                                            </div>
+                                        )}
                                     </td>
                                 </tr>
                             ))}
@@ -355,36 +461,60 @@ const AdminDashboard = () => {
 
       {/* TAB: TEAMS */}
       {activeTab === 'teams' && (
-        <div className="glass-card">
-            <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem'}}>
-                <h3 style={{margin: 0}}>Field Operatives Roster</h3>
-                <div style={{display: 'flex', alignItems: 'center', gap: '0.5rem'}}>
-                    <Search size={18} color="var(--text-secondary)" />
-                    <input type="text" className="form-input" placeholder="Search team by name..." value={teamSearch} onChange={e => setTeamSearch(e.target.value)} style={{width: '250px', padding: '0.4rem'}} />
-                </div>
+        <div className="grid-2">
+            <div className="glass-card">
+                <h3><Users size={18} /> Register Rescue Operatives</h3>
+                <form onSubmit={handleCreateTeam}>
+                    <div className="form-group"><label className="form-label">Team Callsign / Name</label><input type="text" className="form-input" required value={teamForm.team_name} onChange={e => setTeamForm({...teamForm, team_name: e.target.value})}/></div>
+                    <div className="form-group"><label className="form-label">Unit Leader Name</label><input type="text" className="form-input" required value={teamForm.leader} onChange={e => setTeamForm({...teamForm, leader: e.target.value})}/></div>
+                    <div className="form-group"><label className="form-label">Contact Relay</label><input type="text" className="form-input" placeholder="e.g. VHF Channel 4" value={teamForm.contact} onChange={e => setTeamForm({...teamForm, contact: e.target.value})}/></div>
+                    <div className="grid-2">
+                        <div className="form-group"><label className="form-label">Specialization</label><input type="text" className="form-input" placeholder="e.g. Search & Rescue, Medical" value={teamForm.specialization} onChange={e => setTeamForm({...teamForm, specialization: e.target.value})}/></div>
+                        <div className="form-group"><label className="form-label">Total Operative Count</label><input type="number" className="form-input" min="1" value={teamForm.total_members} onChange={e => setTeamForm({...teamForm, total_members: parseInt(e.target.value) || 1})}/></div>
+                    </div>
+                    <button type="submit" className="btn btn-secondary" style={{width: '100%'}}>Register Unit to Database</button>
+                </form>
             </div>
-            
-            <div className="table-container">
-            <table className="table">
-                <thead><tr><th>Team Callsign</th><th>Specialization</th><th>Leader</th><th>Active Status</th><th>Action</th></tr></thead>
-                <tbody>
-                {filteredTeams.map(t => (
-                    <tr key={t.team_id}>
-                        <td><strong>{t.team_name}</strong></td>
-                        <td>{t.specialization}</td>
-                        <td>{t.leader}</td>
-                        <td>{t.active_deployments > 0 ? <span className="badge badge-orange">Deployed</span> : <span className="badge badge-green">Standby</span>}</td>
-                        <td>
-                            {t.active_deployments > 0 && (
-                                <button className="btn btn-danger" style={{padding: '0.2rem 0.5rem', fontSize: '0.8rem'}} onClick={() => handleRevokeTeam(t.team_id)}>
-                                    <Trash2 size={12}/> Evac
-                                </button>
-                            )}
-                        </td>
-                    </tr>
-                ))}
-                </tbody>
-            </table>
+
+            <div className="glass-card">
+                <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem'}}>
+                    <h3 style={{margin: 0}}>Field Operatives Roster</h3>
+                    <div style={{display: 'flex', alignItems: 'center', gap: '0.5rem'}}>
+                        <Search size={18} color="var(--text-secondary)" />
+                        <input type="text" className="form-input" placeholder="Search team..." value={teamSearch} onChange={e => setTeamSearch(e.target.value)} style={{width: '150px', padding: '0.4rem'}} />
+                    </div>
+                </div>
+                
+                <div className="table-container">
+                <table className="table">
+                    <thead><tr><th>Callsign</th><th>Specialization / Leader</th><th>Status</th><th>Action</th></tr></thead>
+                    <tbody>
+                    {filteredTeams.map(t => (
+                        <tr key={t.team_id}>
+                            <td><strong>{t.team_name}</strong></td>
+                            <td>{t.specialization}<br/>
+                                <span className={`badge badge-${t.available_members > 0 ? 'green' : 'red'}`} style={{fontSize: '0.7em', marginTop: '4px', display: 'inline-block'}}>
+                                    {t.available_members} / {t.total_members} Available
+                                </span>
+                            </td>
+                            <td>{t.active_deployments > 0 ? <span className="badge badge-orange">{t.active_deployments} Active Missions</span> : <span className="badge badge-green">Standby</span>}</td>
+                            <td>
+                                <div style={{display: 'flex', gap: '0.5rem'}}>
+                                    {t.active_deployments > 0 && (
+                                        <button className="btn" style={{padding: '0.2rem 0.5rem', fontSize: '0.8rem', background: 'var(--danger-color)', color: 'white'}} onClick={() => handleRevokeTeam(t.team_id)}>
+                                            Evac
+                                        </button>
+                                    )}
+                                    <button className="btn btn-secondary" style={{padding: '0.2rem 0.5rem', fontSize: '0.8rem'}} onClick={() => handleDeleteTeam(t.team_id)}>
+                                        <Trash2 size={12}/> Delete
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    ))}
+                    </tbody>
+                </table>
+                </div>
             </div>
         </div>
       )}

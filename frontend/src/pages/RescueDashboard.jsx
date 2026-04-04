@@ -7,6 +7,7 @@ const RescueDashboard = () => {
   const [victimData, setVictimData] = useState({ name: '', age: '', gender: '', injury: '', status: 'Pending' });
   const [resourceId, setResourceId] = useState('');
   const [disasterId, setDisasterId] = useState('');
+  const [missingReports, setMissingReports] = useState([]);
 
   useEffect(() => {
     const fetchMission = async () => {
@@ -18,6 +19,7 @@ const RescueDashboard = () => {
         if (res.data.success) {
           setMissionInfo(res.data.data);
           setDisasterId(res.data.data.disaster_id);
+          fetchMissingReports(token);
         }
       } catch (err) {
         console.error('Failed to load mission details');
@@ -25,6 +27,15 @@ const RescueDashboard = () => {
     };
     fetchMission();
   }, []);
+
+  const fetchMissingReports = async (token) => {
+      try {
+          const res = await axios.get('http://localhost:5000/api/rescue/missing-reports', {
+              headers: { Authorization: `Bearer ${token}` }
+          });
+          if(res.data.success) setMissingReports(res.data.data);
+      } catch (err) {}
+  };
 
   const handleLogVictim = async (e) => {
     e.preventDefault();
@@ -57,6 +68,19 @@ const RescueDashboard = () => {
     } catch (err) {
       alert('Failed to update resource log');
     }
+  };
+
+  const handleMarkFound = async (id) => {
+      if(!window.confirm('Mark this missing person as safely found?')) return;
+      try {
+          const token = localStorage.getItem('token');
+          await axios.patch(`http://localhost:5000/api/rescue/missing-reports/${id}/found`, {}, {
+              headers: { Authorization: `Bearer ${token}` }
+          });
+          fetchMissingReports(token);
+      } catch (err) {
+          alert('Failed to update status.');
+      }
   };
 
   return (
@@ -107,6 +131,44 @@ const RescueDashboard = () => {
           </form>
         </div>
       </div>
+
+      {missingReports.length > 0 && (
+          <div className="glass-card" style={{marginTop: '2rem'}}>
+             <h3 style={{color: 'var(--danger-color)'}}>Active Missing Citizen Directives</h3>
+             <p style={{fontSize: '0.9rem', color: 'var(--text-secondary)'}}>Reports filed securely from the Public Tracker interface mapping your specific Disaster command zone.</p>
+             <div className="table-container" style={{marginTop: '1rem'}}>
+                 <table className="table">
+                     <thead>
+                         <tr><th>Target Missing Citizen</th><th>Filed By</th><th>Last Protocol Location</th><th>Directive Status</th></tr>
+                     </thead>
+                     <tbody>
+                         {missingReports.map(m => (
+                             <tr key={m.report_id} style={{opacity: m.status === 'Found' ? 0.6 : 1}}>
+                                 <td>
+                                     <strong>{m.victim_name}</strong> {m.victim_age && <small>({m.victim_age}y/o)</small>}
+                                     <br/><small>{m.victim_gender}</small>
+                                 </td>
+                                 <td>{m.reporter_name}<br/><small>{m.reporter_contact}</small></td>
+                                 <td>{m.last_known_location}</td>
+                                 <td>
+                                     {m.status === 'Found' ? (
+                                         <span className="badge badge-green">Secured / Found</span>
+                                     ) : (
+                                         <div style={{display: 'flex', gap: '1rem', alignItems: 'center'}}>
+                                             <span className="badge badge-red">{m.status}</span>
+                                             <button className="btn btn-primary" style={{padding: '0.3rem 0.6rem'}} onClick={() => handleMarkFound(m.report_id)}>
+                                                 Tick Found
+                                             </button>
+                                         </div>
+                                     )}
+                                 </td>
+                             </tr>
+                         ))}
+                     </tbody>
+                 </table>
+             </div>
+          </div>
+      )}
     </div>
   );
 };

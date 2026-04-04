@@ -24,7 +24,8 @@ CREATE TABLE RESCUE_TEAM (
     team_name VARCHAR(100) NOT NULL,
     leader VARCHAR(100),
     contact VARCHAR(50),
-    specialization VARCHAR(100)
+    specialization VARCHAR(100),
+    total_members INT DEFAULT 10
 );
 
 CREATE TABLE RESOURCE (
@@ -59,6 +60,7 @@ CREATE TABLE Operates_on (
     location_id INT NOT NULL,
     team_id INT NOT NULL,
     mission_code VARCHAR(6) UNIQUE NOT NULL,
+    deployed_members INT DEFAULT 0,
     PRIMARY KEY (location_id, team_id),
     FOREIGN KEY (location_id) REFERENCES LOCATION(location_id) ON DELETE CASCADE,
     FOREIGN KEY (team_id) REFERENCES RESCUE_TEAM(team_id) ON DELETE CASCADE
@@ -79,9 +81,22 @@ CREATE TABLE SYSTEM_USERS (
     role VARCHAR(50) DEFAULT 'Admin'
 );
 
+CREATE TABLE MISSING_PERSON_REPORT (
+    report_id INT AUTO_INCREMENT PRIMARY KEY,
+    disaster_id INT NOT NULL,
+    reporter_name VARCHAR(100),
+    reporter_contact VARCHAR(100) NOT NULL,
+    victim_name VARCHAR(100) NOT NULL,
+    victim_age INT,
+    victim_gender VARCHAR(20),
+    last_known_location VARCHAR(255),
+    status VARCHAR(50) DEFAULT 'Investigating',
+    FOREIGN KEY (disaster_id) REFERENCES DISASTER(disaster_id) ON DELETE CASCADE
+);
+
 -- Creating the Views
 CREATE OR REPLACE VIEW vw_public_disasters AS
-SELECT type, date, severity, description FROM DISASTER;
+SELECT disaster_id, type, date, severity, description FROM DISASTER;
 
 CREATE OR REPLACE VIEW vw_public_shelters AS
 SELECT shelter_name AS name, location, capacity 
@@ -109,8 +124,8 @@ INSERT INTO RESCUE_TEAM (team_name, leader, contact, specialization) VALUES
 
 -- Operations Mapping (The Mission Code)
 -- Gives 'Delta Squad' access to 'North Valley' with code FLOOD1
-INSERT IGNORE INTO Operates_on (location_id, team_id, mission_code) VALUES 
-(1, 1, 'FLOOD1');
+INSERT IGNORE INTO Operates_on (location_id, team_id, mission_code, deployed_members) VALUES 
+(1, 1, 'FLOOD1', 10);
 
 -- Shelters
 INSERT INTO SHELTER (shelter_name, capacity, location, facility_code) VALUES 

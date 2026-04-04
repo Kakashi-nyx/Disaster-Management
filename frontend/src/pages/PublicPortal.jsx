@@ -6,6 +6,7 @@ const PublicPortal = () => {
   const [disasters, setDisasters] = useState([]);
   const [shelters, setShelters] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState('Active');
 
   useEffect(() => {
     const fetchData = async () => {
@@ -36,31 +37,47 @@ const PublicPortal = () => {
 
       <div className="grid-2">
         <div className="glass-card">
-          <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <AlertTriangle color="var(--danger-color)" /> Recent Disasters
-          </h3>
+          <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem'}}>
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
+              <AlertTriangle color="var(--danger-color)" /> Security Protocols
+            </h3>
+            <div style={{display: 'flex', gap: '0.5rem', background: 'rgba(0,0,0,0.3)', padding: '0.25rem', borderRadius: 'var(--radius-md)'}}>
+                <button 
+                  className="btn" 
+                  style={{padding: '0.3rem 0.6rem', fontSize: '0.75rem', background: activeTab === 'Active' ? 'var(--primary-color)' : 'transparent', color: activeTab === 'Active' ? 'white' : 'var(--text-secondary)', border: 'none'}}
+                  onClick={() => setActiveTab('Active')}
+                >Active</button>
+                <button 
+                  className="btn" 
+                  style={{padding: '0.3rem 0.6rem', fontSize: '0.75rem', background: activeTab === 'Historical' ? 'var(--surface-color-light)' : 'transparent', color: activeTab === 'Historical' ? 'white' : 'var(--text-secondary)', border: 'none'}}
+                  onClick={() => setActiveTab('Historical')}
+                >Historical</button>
+            </div>
+          </div>
+
           {loading ? <p>Loading...</p> : (
             <div className="table-container">
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Type</th>
+                    <th>Protocol</th>
                     <th>Date</th>
                     <th>Severity</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {disasters.length > 0 ? disasters.map((d, i) => (
-                    <tr key={i}>
-                      <td>{d.type}</td>
+                  {disasters.filter(d => activeTab === 'Active' ? d.severity !== 'Resolved' : d.severity === 'Resolved').length > 0 ? 
+                    disasters.filter(d => activeTab === 'Active' ? d.severity !== 'Resolved' : d.severity === 'Resolved').map((d, i) => (
+                    <tr key={i} style={{cursor: 'pointer'}} onClick={() => window.location.href = `/disaster/${d.disaster_id}`}>
+                      <td style={{fontWeight: '500', color: 'var(--text-primary)'}}>{d.type}</td>
                       <td>{new Date(d.date).toLocaleDateString()}</td>
                       <td>
-                        <span className={`badge badge-${d.severity === 'High' ? 'red' : d.severity === 'Medium' ? 'orange' : 'green'}`}>
+                        <span className={`badge badge-${d.severity === 'High' ? 'red' : d.severity === 'Medium' ? 'orange' : d.severity === 'Critical' ? 'red' : 'green'}`}>
                           {d.severity}
                         </span>
                       </td>
                     </tr>
-                  )) : <tr><td colSpan="3">No active disasters reported. (API currently offline or empty)</td></tr>}
+                  )) : <tr><td colSpan="3">No {activeTab.toLowerCase()} protocols logged in the system.</td></tr>}
                 </tbody>
               </table>
             </div>

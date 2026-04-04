@@ -8,6 +8,7 @@ import Login from './pages/Login';
 import AdminDashboard from './pages/AdminDashboard';
 import RescueDashboard from './pages/RescueDashboard';
 import ShelterDashboard from './pages/ShelterDashboard';
+import DisasterDetail from './pages/DisasterDetail';
 
 const Navbar = () => {
   const navigate = useNavigate();
@@ -53,6 +54,7 @@ function App() {
         <main className="main-content">
           <Routes>
             <Route path="/" element={<PublicPortal />} />
+            <Route path="/disaster/:id" element={<DisasterDetail />} />
             <Route path="/login" element={<Login />} />
             <Route path="/admin" element={<AdminDashboard />} />
             <Route path="/rescue" element={<RescueDashboard />} />

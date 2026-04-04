@@ -37,9 +37,22 @@ const officialLogin = async (req, res) => {
         }
 
         // Query 1: Check Teams / Mission Code
-        const [teamRows] = await db.query('SELECT * FROM Operates_on WHERE mission_code = ?', [code]);
+        const [teamRows] = await db.query(`
+            SELECT o.*, d.severity
+            FROM Operates_on o
+            JOIN LOCATION l ON o.location_id = l.location_id
+            JOIN DISASTER d ON l.disaster_id = d.disaster_id
+            WHERE o.mission_code = ?
+        `, [code]);
+
         if (teamRows.length > 0) {
             const team = teamRows[0];
+            
+            // Invalidate mission code if disaster is over
+            if (team.severity === 'Resolved') {
+                return res.status(401).json({ success: false, message: 'This mission code has expired. The disaster protocol was resolved.' });
+            }
+
             const token = jwt.sign({ 
                 role: 'RescueLeader', 
                 team_id: team.team_id, 

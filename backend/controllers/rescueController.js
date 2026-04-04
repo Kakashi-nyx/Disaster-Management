@@ -62,4 +62,30 @@ const utilizeResource = async (req, res) => {
     }
 };
 
-module.exports = { getMission, logVictim, utilizeResource };
+const getMissingReports = async (req, res) => {
+    try {
+        const { location_id } = req.user;
+        const [reports] = await db.query(`
+            SELECT m.* 
+            FROM MISSING_PERSON_REPORT m
+            JOIN LOCATION l ON m.disaster_id = l.disaster_id
+            WHERE l.location_id = ?
+            ORDER BY m.status DESC, m.report_id DESC
+        `, [location_id]);
+        res.json({ success: true, data: reports });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+const markReportFound = async (req, res) => {
+    try {
+        const { id } = req.params;
+        await db.query('UPDATE MISSING_PERSON_REPORT SET status = ? WHERE report_id = ?', ['Found', id]);
+        res.json({ success: true, message: 'Person verified as safely found!' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+module.exports = { getMission, logVictim, utilizeResource, getMissingReports, markReportFound };

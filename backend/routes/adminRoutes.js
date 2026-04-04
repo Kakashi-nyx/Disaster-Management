@@ -3,8 +3,8 @@ const router = express.Router();
 const { requireRole, verifyToken } = require('../middlewares/authMiddleware');
 const {
     initializeDisaster, resolveDisaster, getActiveDisasters, revokeTeamAccess,
-    createShelter, getShelters,
-    getTeams,
+    createShelter, getShelters, editShelterCapacity,
+    getTeams, createTeam, deleteTeam,
     createResource, patchResource, getResources,
     getDashboardStats
 } = require('../controllers/adminController');
@@ -22,10 +22,13 @@ router.delete('/team/:team_id/revoke', revokeTeamAccess);
 
 // Shelters
 router.post('/shelter', createShelter);
+router.patch('/shelter/:id', editShelterCapacity);
 router.get('/shelters', getShelters);
 
 // Teams
+router.post('/team', createTeam);
 router.get('/teams', getTeams);
+router.delete('/team/:id', deleteTeam);
 
 // Resources
 router.post('/resource', createResource);
